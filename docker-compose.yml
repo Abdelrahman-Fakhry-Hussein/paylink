@@ -1,0 +1,31 @@
+# Phase 1:  docker compose up   ->  empty app on http://localhost:8000 + PostgreSQL database
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: paylink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paylink}   # dev default; set a real one in .env
+      POSTGRES_DB: paylink
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paylink"]
+      interval: 2s
+      retries: 30
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg2://paylink:${POSTGRES_PASSWORD:-paylink}@db:5432/paylink
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy   # start the app only when the database is ready
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  pgdata:
