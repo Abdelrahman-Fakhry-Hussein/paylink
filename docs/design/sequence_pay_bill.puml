@@ -1,0 +1,64 @@
+@startuml sequence_pay_bill
+title Sequence - Pay a bill (Sara pays 350.00 EGP to ElectroCo, section 2.2)
+
+actor "Sara\n(Customer)" as Sara
+participant "API\n(PaymentController)" as API
+participant "PaymentService" as PS
+participant "FeeCalculator\n(Strategy)" as FEE
+participant "FraudChain\n(Chain of Resp.)" as FC
+participant "WalletService\n(ledger)" as WS
+participant "BillerAdapterFactory" as F
+participant "ElectroCoAdapter" as EA
+participant "ElectroCo\n(REST JSON)" as EC
+participant "EventBus\n(Observer)" as BUS
+participant "NotificationService" as NS
+database "Database" as DB
+
+== 2-3. Bill inquiry ==
+Sara -> API : POST /inquiries (ELECTROCO, 12345678)
+API -> PS : quote()
+PS -> F : create_adapter("ELECTROCO")
+F --> PS : ElectroCoAdapter
+PS -> EA : inquiry(12345678)
+EA -> EC : GET /bills/12345678
+EC --> EA : amount_due 350.00
+PS -> FEE : fee_for(electricity, 350.00)
+FEE --> PS : 2.50
+API --> Sara : amount 350.00, fee 2.50, total 352.50
+
+== 4-7. Pay ==
+Sara -> API : POST /payments\nIdempotency-Key: k1
+API -> PS : pay(sara, ELECTROCO, 12345678, 350.00, k1)
+PS -> DB : find payment with key k1
+DB --> PS : none
+PS -> DB : insert Payment (Initiated), commit
+PS -> FC : check(blocked, amount, daily limit, velocity)
+FC --> PS : ok
+PS -> WS : hold 352.50
+WS -> DB : UPDATE wallet SET available = available - 35250\nWHERE available >= 35250 ; ledger entries
+PS -> DB : state -> FundsHeld -> SentToBiller, commit
+PS -> EA : pay(reference, 12345678, 350.00)
+EA -> EC : POST /payments (timeout 10 s)
+
+alt biller confirms
+  EC --> EA : PAID
+  EA --> PS : CONFIRMED
+  PS -> WS : capture: held -352.50, biller +350.00,\nPayLink fee +2.50 (agent commission if agent)
+  PS -> DB : state -> Completed, audit, commit
+  PS -> BUS : publish payment.completed
+  BUS -> NS : on payment.completed
+  NS -> Sara : SMS + push receipt
+  API --> Sara : 201 Completed
+else no answer in 10 s
+  EA --> PS : UNKNOWN
+  PS -> DB : state -> Unknown, schedule re-query in 1 min
+  API --> Sara : 201 Unknown "being processed, money held"
+end
+
+== 1. Retry with the same key (hard case 1) ==
+Sara -> API : POST /payments Idempotency-Key: k1
+API -> PS : pay(... k1)
+PS -> DB : find payment with key k1
+DB --> PS : existing payment
+API --> Sara : 200 same result (charged once)
+@enduml

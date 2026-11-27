@@ -1,0 +1,181 @@
+@startuml erd
+title PayLink - ER diagram (PostgreSQL, 14 tables)
+hide circle
+skinparam linetype ortho
+
+entity users {
+  * id : varchar(32) <<PK>>
+  --
+  * name : varchar(100)
+  * phone : varchar(20) <<UNIQUE>>
+  email : varchar(120)
+  * role : varchar(16)  -- customer | agent
+  * verification_level : varchar(16)  -- basic | verified
+  * blocked : boolean
+  blocked_until : timestamp
+  * created_at : timestamp
+}
+
+entity wallets {
+  * id : varchar(32) <<PK>>
+  --
+  owner_id : varchar(32) <<FK users, UNIQUE>>
+  code : varchar(32) <<UNIQUE>>  -- system wallets
+  * available_piasters : bigint  CHECK >= 0
+  * held_piasters : bigint  CHECK >= 0
+}
+
+entity ledger_entries {
+  * id : serial <<PK>>
+  --
+  * transaction_id : varchar(32)
+  * wallet_id : varchar(32) <<FK wallets>>
+  * bucket : varchar(10)  -- available | held
+  * amount_piasters : bigint
+  * kind : varchar(16)  -- topup|hold|release|capture|refund
+  payment_id : varchar(32)
+  description : varchar(200)
+  * created_at : timestamp
+}
+
+entity billers {
+  * id : serial <<PK>>
+  --
+  * code : varchar(32) <<UNIQUE>>
+  * name : varchar(100)
+  * category : varchar(32)
+  * protocol : varchar(64)
+  * active : boolean
+}
+
+entity biller_services {
+  * id : serial <<PK>>
+  --
+  * biller_id : int <<FK billers>>
+  * code : varchar(32)
+  * name : varchar(100)
+  * input_fields : json
+  * min_piasters : bigint
+  * max_piasters : bigint
+  * active : boolean
+}
+
+entity payments {
+  * id : varchar(32) <<PK>>
+  --
+  * reference : varchar(20) <<UNIQUE>>
+  * payer_id : varchar(32) <<FK users>>
+  * biller_code : varchar(32)
+  * service_code : varchar(32)
+  * account_number : varchar(32)
+  * amount_piasters : bigint
+  * fee_piasters : bigint
+  * total_piasters : bigint
+  * commission_piasters : bigint
+  * state : varchar(16)
+  failure_reason : text
+  biller_reference : varchar(64)
+  idempotency_key : varchar(64)
+  * requery_attempts : int
+  * created_at : timestamp
+  * updated_at : timestamp
+  UNIQUE (payer_id, idempotency_key)
+}
+
+entity payment_events {
+  * id : serial <<PK>>
+  --
+  * payment_id : varchar(32) <<FK payments>>
+  from_state : varchar(16)
+  * to_state : varchar(16)
+  * event : varchar(32)
+  reason : text
+  * created_at : timestamp
+}
+
+entity refund_requests {
+  * id : serial <<PK>>
+  --
+  * payment_id : varchar(32) <<FK payments>>
+  * reason : text
+  * status : varchar(16)
+  decided_by : varchar(64)
+  * created_at : timestamp
+}
+
+entity notifications {
+  * id : serial <<PK>>
+  --
+  * user_id : varchar(32)
+  payment_reference : varchar(20)
+  * channel : varchar(8)
+  * recipient : varchar(120)
+  * message : text
+  * status : varchar(16)
+  * attempts : int
+  last_error : text
+  * created_at : timestamp
+}
+
+entity reconciliation_reports {
+  * id : serial <<PK>>
+  --
+  * biller_code : varchar(32)
+  * file_date : date
+  * status : varchar(16)
+  * raw_file : text
+  summary : json
+  * created_at : timestamp
+}
+
+entity reconciliation_items {
+  * id : serial <<PK>>
+  --
+  * report_id : int <<FK reconciliation_reports>>
+  * reference : varchar(20)
+  * issue : varchar(40)
+  our_state : varchar(16)
+  our_amount_piasters : bigint
+  biller_amount_piasters : bigint
+  * needs_review : boolean
+}
+
+entity audit_log {
+  * id : serial <<PK>>
+  --
+  * actor : varchar(64)
+  * action : varchar(64)
+  * entity : varchar(32)
+  * entity_id : varchar(64)
+  reason : text
+  * created_at : timestamp
+}
+
+entity settings {
+  * key : varchar(64) <<PK>>
+  --
+  * value : json
+  * updated_by : varchar(64)
+  * updated_at : timestamp
+}
+
+entity scheduled_jobs {
+  * id : serial <<PK>>
+  --
+  * kind : varchar(32)
+  * payload : json
+  * run_at : timestamp
+  * status : varchar(16)
+  last_error : text
+}
+
+users ||--o| wallets : owns
+wallets ||--o{ ledger_entries : has
+billers ||--|{ biller_services : offers
+users ||--o{ payments : pays
+payments ||--|{ payment_events : history
+payments ||--o{ refund_requests : has
+payments |o..o{ ledger_entries : "payment_id"
+users ||..o{ notifications : receives
+reconciliation_reports ||--o{ reconciliation_items : lists
+@enduml

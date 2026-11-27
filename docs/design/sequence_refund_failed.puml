@@ -1,0 +1,50 @@
+@startuml sequence_refund_failed
+title Sequence - Refund a failed payment\n(AquaCo refuses with an error code, hard case 3)
+
+actor Customer
+participant "API\n(PaymentController)" as API
+participant "PaymentService" as PS
+participant "FraudChain" as FC
+participant "WalletService\n(ledger)" as WS
+participant "AquaCoAdapter" as AQ
+participant "AquaCo\n(XML)" as AQC
+participant "EventBus" as BUS
+participant "NotificationService" as NS
+database "Database" as DB
+
+Customer -> API : POST /payments (AQUACO, 123456, 200.00)
+API -> PS : pay(...)
+PS -> DB : insert Payment (Initiated)
+PS -> FC : check(context)
+FC --> PS : ok
+PS -> WS : hold 202.50 (available -> held)
+WS -> DB : atomic update + ledger entries
+PS -> DB : state FundsHeld -> SentToBiller, commit
+
+PS -> AQ : pay(reference, 123456, 200.00)
+AQ -> AQC : <PayRequest> XML
+AQC --> AQ : <PayResponse> ResultCode=E201
+AQ --> PS : REFUSED "Amount is more than the water bill"
+
+group one database transaction
+  PS -> DB : state SentToBiller -> Failed (reason)
+  PS -> WS : release 202.50 (held -> available)
+  WS -> DB : ledger entries "release"
+  PS -> DB : state Failed -> Refunded
+  PS -> DB : audit "payment_failed_refunded"
+end
+PS -> DB : commit
+
+PS -> BUS : publish payment.failed
+BUS -> NS : on payment.failed
+NS -> Customer : SMS + push "failed: Amount is more than\nthe water bill. 202.50 EGP is back in your wallet."
+
+PS --> API : payment (Refunded, reason)
+API --> Customer : 201 {state: Refunded, failure_reason}
+
+note over PS, WS
+  A payment in Unknown is NOT refunded here.
+  It is refunded only after a re-query or the
+  settlement file proves the biller never got it.
+end note
+@enduml

@@ -1,0 +1,75 @@
+@startuml use_case
+title PayLink - Use case diagram
+left to right direction
+skinparam packageStyle rectangle
+
+actor Customer
+actor Agent
+actor "Support employee" as Support
+actor Admin
+actor "Biller system" as Biller <<external>>
+actor "SMS / push provider" as Sms <<external>>
+actor Scheduler <<timer>>
+
+Agent --|> Customer : can do everything a customer does
+
+rectangle PayLink {
+  usecase "Register" as UC1
+  usecase "View balance and history" as UC2
+  usecase "Top up wallet" as UC3
+  usecase "View billers" as UC4
+  usecase "Bill inquiry" as UC5
+  usecase "Pay a bill" as UC6
+  usecase "Check fraud rules" as UC7
+  usecase "Hold funds" as UC8
+  usecase "Send payment to biller" as UC9
+  usecase "Send notification" as UC10
+  usecase "Request refund" as UC11
+  usecase "Top up customer with cash" as UC12
+  usecase "Earn commission" as UC13
+  usecase "Search payment history" as UC14
+  usecase "Block / unblock account" as UC15
+  usecase "Approve refund" as UC16
+  usecase "Upgrade verification" as UC17
+  usecase "Manage billers" as UC18
+  usecase "Edit fees and limits" as UC19
+  usecase "View daily totals" as UC20
+  usecase "Upload settlement file" as UC21
+  usecase "Reconcile payments" as UC22
+  usecase "Receive async callback" as UC23
+  usecase "Re-query unknown payment" as UC24
+}
+
+Customer --> UC1
+Customer --> UC2
+Customer --> UC3
+Customer --> UC4
+Customer --> UC5
+Customer --> UC6
+Customer --> UC11
+Agent --> UC12
+Agent --> UC13
+Support --> UC14
+Support --> UC15
+Support --> UC16
+Support --> UC17
+Admin --> UC18
+Admin --> UC19
+Admin --> UC20
+Admin --> UC21
+
+UC6 ..> UC7 : <<include>>
+UC6 ..> UC8 : <<include>>
+UC6 ..> UC9 : <<include>>
+UC6 ..> UC10 : <<include>>
+UC6 ..> UC5 : <<include>>
+UC21 ..> UC22 : <<include>>
+UC13 ..> UC6 : <<extend>>
+
+UC5 --> Biller
+UC9 --> Biller
+Biller --> UC23
+UC10 --> Sms
+Scheduler --> UC24
+UC24 --> Biller
+@enduml

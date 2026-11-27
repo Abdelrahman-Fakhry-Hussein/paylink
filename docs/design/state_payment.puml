@@ -1,0 +1,39 @@
+@startuml state_payment
+title Payment life cycle (section 2.5 of the brief)
+
+[*] --> Initiated : customer pays
+
+Initiated --> FundsHeld : fraud checks pass\nand wallet has enough funds
+Initiated --> Rejected : fraud check fails\nor funds insufficient
+
+FundsHeld --> SentToBiller : request sent to biller
+
+SentToBiller --> Completed : biller confirms
+SentToBiller --> Failed : biller refuses
+SentToBiller --> Unknown : no answer within\n10 s timeout
+
+Unknown --> Completed : biller later confirms\n(callback, re-query or settlement file)
+Unknown --> Failed : biller later refuses, or\nreconciliation finds no payment
+
+Failed --> Refunded : hold released to the wallet
+
+Rejected --> [*]
+Completed --> [*]
+Refunded --> [*]
+
+state Unknown : money stays HELD
+state Unknown : re-query after 1, 5, 15 min
+state Unknown : never refunded automatically
+state FundsHeld : available -= total
+state FundsHeld : held += total
+state Completed : hold turned into a charge
+state Completed : fee income + agent commission
+state Rejected : final
+state Completed : final
+state Refunded : final
+
+note bottom of Completed
+  Any other transition is refused
+  (State pattern raises InvalidTransition).
+end note
+@enduml
