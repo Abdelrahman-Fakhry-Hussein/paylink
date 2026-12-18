@@ -1,5 +1,7 @@
-# Phase 1 pipeline (same idea as Lab 4, but GitHub Actions instead of GitLab CI):
-# on every push and pull request: lint -> test -> build the Docker image and start the stack
+# CI/CD pipeline. GitHub reads workflows only from the repository root,
+# so this file is here and every job works inside the phase2 folder.
+#   every push:   lint -> tests on PostgreSQL with coverage -> tests with ElectroCo v2 -> build images
+#   push on main: deploy the stack on our own machine (self-hosted runner) + health check
 name: ci
 
 on:
@@ -7,32 +9,71 @@ on:
   pull_request:
 
 jobs:
-  lint-and-test:
+  lint:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: phase2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install
-        run: pip install -r requirements-dev.txt
-      - name: Lint
-        run: ruff check .
-      - name: Test
-        run: pytest -v
+        with: {python-version: "3.12"}
+      - run: pip install ruff==0.8.4
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    needs: lint
+    defaults:
+      run:
+        working-directory: phase2
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: {POSTGRES_USER: paylink, POSTGRES_PASSWORD: paylink, POSTGRES_DB: paylink_test}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U paylink" --health-interval 2s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg2://paylink:paylink@localhost:5432/paylink_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - name: Unit, integration and hard-case tests (coverage must be >= 70%)
+        run: pytest --cov=app --cov-report=term --cov-report=xml --cov-fail-under=70
+      - name: Same tests with the ElectroCo v2 adapter (change request)
+        run: pytest -q
+        env: {TEST_ELECTROCO_VERSION: v2}
+      - uses: actions/upload-artifact@v4
+        with: {name: coverage, path: phase2/coverage.xml}
 
   build:
     runs-on: ubuntu-latest
-    needs: lint-and-test
+    needs: test
+    defaults:
+      run:
+        working-directory: phase2
     steps:
       - uses: actions/checkout@v4
-      - name: Build the image
-        run: docker compose build
-      - name: Start app + database and check /health
+      - run: docker compose build
+      - name: Start the whole stack and run the smoke test
         run: |
           docker compose up -d --wait
-          curl -fsS http://localhost:8000/health
-      - name: Stop
-        if: always()
-        run: docker compose down -v
+          bash scripts/smoke_test.sh
+      - if: always()
+        run: docker compose logs --tail 50; docker compose down -v
 
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build
+    runs-on: self-hosted   # a team laptop registered as a GitHub runner
+    defaults:
+      run:
+        working-directory: phase2
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/deploy.sh
+      - run: bash scripts/smoke_test.sh
