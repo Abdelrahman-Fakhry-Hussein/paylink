@@ -1,0 +1,25 @@
+{
+  "limits": {
+    "daily": {"basic": "5000.00", "verified": "30000.00"},
+    "single_min": "5.00",
+    "single_max": "10000.00"
+  },
+  "fees": {
+    "electricity": {"type": "fixed", "amount": "2.50"},
+    "water": {"type": "fixed", "amount": "2.50"},
+    "mobile": {"type": "percentage", "percent": "1.5", "minimum": "1.00"},
+    "internet": {
+      "type": "tiered",
+      "tiers": [
+        {"up_to": "200.00", "fee": "2.00"},
+        {"up_to": null, "fee": "4.00"}
+      ]
+    }
+  },
+  "promotion": {"biller_code": null, "start": null, "end": null},
+  "agent_commission_percent": "40",
+  "velocity": {"max_payments": 5, "window_seconds": 60, "block_minutes": 10},
+  "biller_timeout_seconds": 10,
+  "requery_delays_minutes": [1, 5, 15],
+  "notification": {"max_retries": 3, "retry_delay_seconds": 30}
+}

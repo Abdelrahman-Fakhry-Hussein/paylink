@@ -1,0 +1,78 @@
+# PayLink full stack:  docker compose up -d --build
+#   api      http://localhost:8000/docs   (FastAPI + Swagger UI)
+#   worker   events (notifications, reconciliation) + scheduled jobs
+#   db       PostgreSQL
+#   redis    event bus between api and worker
+#   billers  mock ElectroCo / AquaCo / TopUpNet / SMS   http://localhost:9000/docs
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg2://paylink:${POSTGRES_PASSWORD:-paylink}@db:5432/paylink
+  EVENT_BUS: redis
+  API_WORKERS: ${API_WORKERS:-8}
+  REDIS_URL: redis://redis:6379/0
+  BILLERS_BASE_URL: http://billers:9000
+  SMS_PROVIDER_URL: http://billers:9000/sms
+  PUBLIC_BASE_URL: http://api:8000
+  ELECTROCO_API_VERSION: ${ELECTROCO_API_VERSION:-v1}
+  ELECTROCO_SECRET: ${ELECTROCO_SECRET:-electroco-dev-secret}
+  TOPUPNET_CALLBACK_TOKEN: ${TOPUPNET_CALLBACK_TOKEN:-topupnet-dev-token}
+  ADMIN_API_KEY: ${ADMIN_API_KEY:-admin-dev-key}
+  SUPPORT_API_KEY: ${SUPPORT_API_KEY:-support-dev-key}
+
+services:
+  db:
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "max_connections=200"]
+    environment:
+      POSTGRES_USER: paylink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
+      POSTGRES_DB: paylink
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paylink"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  billers:
+    build:
+      context: .
+      dockerfile: mock_billers/Dockerfile
+    image: paylink-billers:${IMAGE_TAG:-latest}
+    environment:
+      MOCK_REALISTIC_DELAYS: "1"
+      ELECTROCO_SECRET: ${ELECTROCO_SECRET:-electroco-dev-secret}
+      TOPUPNET_CALLBACK_TOKEN: ${TOPUPNET_CALLBACK_TOKEN:-topupnet-dev-token}
+    ports:
+      - "9000:9000"
+
+  api:
+    build: .
+    image: paylink-api:${IMAGE_TAG:-latest}
+    environment: *app-env
+    ports:
+      - "8000:8000"
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      billers: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      retries: 20
+
+  worker:
+    image: paylink-api:${IMAGE_TAG:-latest}
+    command: ["python", "-m", "app.worker"]
+    environment: *app-env
+    depends_on:
+      api: {condition: service_healthy}   # the api runs the migrations first
+
+volumes:
+  pgdata:

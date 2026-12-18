@@ -1,0 +1,204 @@
+@startuml domain_class
+title PayLink - Domain class diagram
+skinparam classAttributeIconSize 0
+hide empty methods
+
+package "Accounts and Wallet" {
+  class User {
+    - id : String
+    - name : String
+    - phone : String
+    - role : Role
+    - verificationLevel : VerificationLevel
+    - blocked : Boolean
+    - blockedUntil : DateTime
+    + isBlocked() : Boolean
+  }
+  enum Role {
+    CUSTOMER
+    AGENT
+  }
+  enum VerificationLevel {
+    BASIC
+    VERIFIED
+  }
+  class Wallet {
+    - id : String
+    - availableBalance : Money
+    - heldBalance : Money
+    + hold(amount : Money)
+    + release(amount : Money)
+    + capture(amount : Money)
+  }
+  class LedgerEntry {
+    - transactionId : String
+    - bucket : Bucket
+    - amount : Money
+    - kind : String
+    - createdAt : DateTime
+  }
+  enum Bucket {
+    AVAILABLE
+    HELD
+  }
+}
+
+package "Biller Catalog" {
+  class Biller {
+    - code : String
+    - name : String
+    - category : String
+    - active : Boolean
+  }
+  class BillerService {
+    - code : String
+    - inputFields : List<InputField>
+    - minAmount : Money
+    - maxAmount : Money
+  }
+}
+
+package "Payment Processing" {
+  class Payment {
+    - reference : String
+    - accountNumber : String
+    - amount : Money
+    - fee : Money
+    - total : Money
+    - commission : Money
+    - idempotencyKey : String
+    - failureReason : String
+    + handle(event : String)
+  }
+  abstract class PaymentState {
+    + next(event : String) : PaymentState
+  }
+  class Initiated
+  class FundsHeld
+  class SentToBiller
+  class Unknown
+  class Completed
+  class Failed
+  class Refunded
+  class Rejected
+  class PaymentEvent {
+    - fromState : String
+    - toState : String
+    - reason : String
+    - at : DateTime
+  }
+  class RefundRequest {
+    - reason : String
+    - status : String
+  }
+}
+
+package "Fees and Commissions" {
+  interface FeeStrategy {
+    + fee(amount : Money) : Money
+  }
+  class FixedFee
+  class PercentageFee
+  class TieredFee
+  class FeeCalculator {
+    + feeFor(biller, amount, date) : Money
+    + commission(fee : Money) : Money
+  }
+}
+
+package "Fraud Checks" {
+  abstract class FraudRule {
+    - next : FraudRule
+    + check(ctx) : Decision
+  }
+  class BlockedAccountRule
+  class AmountRangeRule
+  class DailyLimitRule
+  class VelocityRule
+}
+
+package "Biller Integration" {
+  interface BillerAdapter {
+    + inquiry(account) : BillInfo
+    + pay(ref, account, amount) : BillerResult
+    + status(ref) : BillerResult
+  }
+  class ElectroCoAdapter
+  class AquaCoAdapter
+  class TopUpNetAdapter
+  class BillerAdapterFactory {
+    + create(billerCode) : BillerAdapter
+  }
+}
+
+package "Notifications" {
+  class Notification {
+    - channel : Channel
+    - message : String
+    - status : String
+    - attempts : int
+  }
+  enum Channel {
+    SMS
+    PUSH
+    EMAIL
+  }
+}
+
+package "Reconciliation" {
+  class ReconciliationReport {
+    - billerCode : String
+    - fileDate : Date
+  }
+  class ReconciliationItem {
+    - reference : String
+    - issue : String
+  }
+}
+
+class AuditRecord {
+  - actor : String
+  - action : String
+  - entity : String
+  - reason : String
+  - createdAt : DateTime
+}
+
+User "1" *-- "1" Wallet : owns
+User --> Role
+User --> VerificationLevel
+Wallet "1" *-- "0..*" LedgerEntry : balance = sum of entries
+LedgerEntry --> Bucket
+Biller "1" *-- "1..*" BillerService
+User "1" -- "0..*" Payment : pays >
+Payment "0..*" --> "1" BillerService : for
+Payment "1" *-- "1..*" PaymentEvent : history
+Payment --> "1" PaymentState : current state
+Payment "1" -- "0..*" RefundRequest
+Payment "1" -- "0..*" LedgerEntry : creates
+PaymentState <|-- Initiated
+PaymentState <|-- FundsHeld
+PaymentState <|-- SentToBiller
+PaymentState <|-- Unknown
+PaymentState <|-- Completed
+PaymentState <|-- Failed
+PaymentState <|-- Refunded
+PaymentState <|-- Rejected
+FeeStrategy <|.. FixedFee
+FeeStrategy <|.. PercentageFee
+FeeStrategy <|.. TieredFee
+FeeCalculator --> FeeStrategy : uses
+FraudRule <|-- BlockedAccountRule
+FraudRule <|-- AmountRangeRule
+FraudRule <|-- DailyLimitRule
+FraudRule <|-- VelocityRule
+FraudRule --> FraudRule : next
+BillerAdapter <|.. ElectroCoAdapter
+BillerAdapter <|.. AquaCoAdapter
+BillerAdapter <|.. TopUpNetAdapter
+BillerAdapterFactory ..> BillerAdapter : creates
+User "1" -- "0..*" Notification : receives
+Payment "1" -- "0..*" Notification : about
+ReconciliationReport "1" *-- "0..*" ReconciliationItem
+ReconciliationItem "0..*" --> "0..1" Payment : refers to
+@enduml
