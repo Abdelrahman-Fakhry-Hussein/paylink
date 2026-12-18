@@ -66,8 +66,11 @@ jobs:
       - if: always()
         run: docker compose logs --tail 50; docker compose down -v
 
+  # Runs only when the repository variable SELF_HOSTED_RUNNER is 'true'
+  # (Settings -> Secrets and variables -> Actions -> Variables) and our laptop is registered as a runner.
+  # Without it the job is skipped, so a push does not wait for a runner that does not exist.
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.SELF_HOSTED_RUNNER == 'true'
     needs: build
     runs-on: self-hosted   # a team laptop registered as a GitHub runner
     defaults:
